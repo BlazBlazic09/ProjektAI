@@ -2,25 +2,28 @@ import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'lifeos.db';
 
-let dbInstance: SQLite.SQLiteDatabase | null = null;
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /**
  * Vrne enojno instanco lokalne SQLite baze za LifeOS.
- * Ob prvem klicu inicializira tabele in tuje ključe.
+ * Shranjuje Promise, da prepreči vzporedno odpiranje baze ob zagonu.
  */
-export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
-  if (dbInstance) {
-    return dbInstance;
+export function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const db = await SQLite.openDatabaseAsync(DB_NAME);
+      await initDatabase(db);
+      return db;
+    })();
+    dbPromise.catch(() => {
+      dbPromise = null;
+    });
   }
-
-  const db = await SQLite.openDatabaseAsync(DB_NAME);
-  await initDatabase(db);
-  dbInstance = db;
-  return db;
+  return dbPromise;
 }
 
 /**
- * Ustvari osnovne tabele v SQLite bazi, če še ne obstajajo.
+ * Ustvari osnovne tabele, indekse in tuje ključe v SQLite bazi, če še ne obstajajo.
  */
 export async function initDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync(`
@@ -73,5 +76,19 @@ export async function initDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
       potek_ob TEXT NOT NULL,
       ustvarjeno TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS aplikacija_nastavitve (
+      kljuc TEXT PRIMARY KEY,
+      vrednost TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_opravila_uporabnik
+      ON opravila(uporabnik_id);
+
+    CREATE INDEX IF NOT EXISTS idx_navade_uporabnik
+      ON navade(uporabnik_id);
+
+    CREATE INDEX IF NOT EXISTS idx_navade_dnevi_navada_datum
+      ON navade_dnevi(navada_id, datum);
   `);
 }
